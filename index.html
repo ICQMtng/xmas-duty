@@ -35,6 +35,7 @@ header button{background:rgba(255,255,255,.18);border:0;color:#fff}
 #src{display:none;padding:6px 12px;font-size:13px;background:#e3e9f4}
 #src.show{display:block}
 #src.bad{background:#fff3cd;color:#7a4b00;font-weight:700}
+.range{font-size:13px;font-weight:700;background:#dde6f7;color:#1f3a68;border-radius:99px;padding:2px 8px;white-space:nowrap}
 .times{font-size:14px;min-width:110px;text-align:right;line-height:1.6}
 .acts{display:flex;gap:6px;margin-left:auto}
 .act{min-width:96px;min-height:52px;font-size:18px;font-weight:700;border:0;color:#fff}
@@ -214,45 +215,76 @@ function fillSelect(id,field,label){
 }
 function resetFilters(){$('fDate').value=$('fSlot').value=$('fPost').value='';$('q').value='';status='all';render()}
 
+// 時段文字轉成分鐘，例如「20–22:30」；看不懂就回傳 null（不合併）
+function span(slot){
+  const m=String(slot).match(/^\s*(\d{1,2})(?:[:：](\d\d))?\s*[–—\-~～至]\s*(\d{1,2})(?:[:：](\d\d))?\s*$/);
+  return m?[+m[1]*60+ +(m[2]||0),+m[3]*60+ +(m[4]||0)]:null;
+}
+const clock=n=>Math.floor(n/60)+':'+pad(n%60);
+// 同一人同一天，時段相連或重疊的合併成一次當值
+function blocks(){
+  const people=new Map();
+  rows.forEach(r=>{const k=[r.cls,r.no,r.name,r.date].join('|');if(!people.has(k))people.set(k,[]);people.get(k).push(r)});
+  const out=[];
+  people.forEach(list=>{
+    const timed=list.map(r=>[r,span(r.slot)]).sort((a,b)=>(a[1]?a[1][0]:1e9)-(b[1]?b[1][0]:1e9));
+    let cur=null;
+    timed.forEach(([r,t])=>{
+      if(cur&&t&&cur.end!=null&&t[0]<=cur.end){cur.rows.push(r);cur.end=Math.max(cur.end,t[1])}
+      else out.push(cur={rows:[r],start:t?t[0]:null,end:t?t[1]:null});
+    });
+  });
+  out.forEach(b=>{
+    const ins=b.rows.map(r=>r.in).filter(Boolean),outs=b.rows.map(r=>r.out).filter(Boolean);
+    b.in=ins.length?Math.min(...ins):0;
+    b.out=outs.length===b.rows.length?Math.max(...outs):0;
+    b.r=b.rows[0];
+    b.time=b.rows.length>1?clock(b.start)+'–'+clock(b.end):b.r.slot;
+  });
+  // 按最早時段、崗位排列
+  return out.sort((a,b)=>(a.start??1e9)-(b.start??1e9));
+}
+let view=[];
 function render(){
   fillSelect('fDate','date','日期');fillSelect('fSlot','slot','時段');fillSelect('fPost','post','崗位');
   const words=$('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const base=rows.map((r,i)=>[r,i]).filter(([r])=>
-    ['date','slot','post'].every(f=>{const v=$('f'+f[0].toUpperCase()+f.slice(1)).value;return !v||r[f]===v}));
+  const base=blocks().filter(b=>b.rows.some(r=>
+    ['date','slot','post'].every(f=>{const v=$('f'+f[0].toUpperCase()+f.slice(1)).value;return !v||r[f]===v})));
   const n={all:base.length,wait:0,in:0,out:0};
-  base.forEach(([r])=>n[stateOf(r)]++);
+  base.forEach(b=>n[stateOf(b)]++);
   $('tabs').innerHTML=[['all','全部'],['wait','未到'],['in','當值中'],['out','已簽走']]
     .map(([k,l])=>`<button data-s="${k}" class="${status===k?'on':''}"><b>${n[k]}</b>${l}</button>`).join('');
-  const code=words.join(''),exact=base.filter(([r])=>r.no&&(r.cls+r.no).toLowerCase()===code);
-  const shown=(exact.length?exact:base.filter(([r])=>words.every(w=>[r.name,r.cls,r.no,r.cls+r.no].some(v=>v.toLowerCase().includes(w)))))
-    .filter(([r])=>status==='all'||stateOf(r)===status);
-  if(!shown.length){$('list').innerHTML='<div class="empty">'+(rows.length?'沒有符合的學生':'未有名單<br>請按「名單設定」')+'</div>';return}
-  $('list').innerHTML=shown.map(([r,i])=>{
-    const s=stateOf(r);
-    const meta=[r.date,r.slot,r.post].filter(Boolean).join(' · ');
+  const code=words.join(''),exact=base.filter(({r})=>r.no&&(r.cls+r.no).toLowerCase()===code);
+  view=(exact.length?exact:base.filter(({r})=>words.every(w=>[r.name,r.cls,r.no,r.cls+r.no].some(v=>v.toLowerCase().includes(w)))))
+    .filter(b=>status==='all'||stateOf(b)===status);
+  if(!view.length){$('list').innerHTML='<div class="empty">'+(rows.length?'沒有符合的學生':'未有名單<br>請按「名單設定」')+'</div>';return}
+  $('list').innerHTML=view.map((b,i)=>{
+    const s=stateOf(b),r=b.r;
+    const duties=b.rows.map(x=>`<div class="meta">${esc([x.slot,x.post].filter(Boolean).join(' '))}</div>${x.note?`<div class="note">⚠ ${esc(x.note)}</div>`:''}`).join('');
     const btn=s==='wait'?`<button class="act sin" data-a="in" data-i="${i}">簽到</button>`
       :s==='in'?`<button class="act sout" data-a="out" data-i="${i}">簽走</button>`
       :`<button class="act done" disabled>已完成</button>`;
-    return `<div class="row ${s==='wait'?'':s}"><div class="who"><div class="nm">${esc([r.cls,r.no&&'('+r.no+')',r.name].filter(Boolean).join(' '))}</div><div class="meta">${esc(meta)}</div>${r.note?`<div class="note">⚠ ${esc(r.note)}</div>`:''}</div>
-<div class="times">${r.in?'簽到 <b>'+hm(r.in)+'</b><br>':''}${r.out?'簽走 <b>'+hm(r.out)+'</b>':''}</div>
+    return `<div class="row ${s==='wait'?'':s}"><div class="who"><div class="nm">${esc([r.cls,r.no&&'('+r.no+')',r.name].filter(Boolean).join(' '))}${b.rows.length>1?` <span class="range">${esc(b.time)} 連續當值</span>`:''}</div>${r.date?`<div class="meta">${esc(r.date)}</div>`:''}${duties}</div>
+<div class="times">${b.in?'簽到 <b>'+hm(b.in)+'</b><br>':''}${b.out?'簽走 <b>'+hm(b.out)+'</b>':''}</div>
 <div class="acts">${s!=='wait'?`<button class="undo" data-a="undo" data-i="${i}">撤銷</button>`:''}${btn}</div></div>`;
   }).join('');
 }
 
 let lastTap=0;
 $('list').onclick=e=>{
-  const b=e.target.closest('[data-a]');if(!b)return;
+  const x=e.target.closest('[data-a]');if(!x)return;
   if(Date.now()-lastTap<600)return; // 防止連按兩下即簽到又簽走
   lastTap=Date.now();
-  const r=rows[b.dataset.i],a=b.dataset.a;
+  const b=view[x.dataset.i],a=x.dataset.a,name=b.r.name;
   if(a==='undo'){
-    const what=r.out?'簽走':'簽到';
-    if(!confirm(`撤銷 ${r.name} 的${what}紀錄？`))return;
-    if(r.out)delete r.out;else delete r.in;
-    toast(`已撤銷 ${r.name} 的${what}`);
+    const hasOut=b.rows.some(r=>r.out),what=hasOut?'簽走':'簽到';
+    if(!confirm(`撤銷 ${name} 的${what}紀錄？`))return;
+    b.rows.forEach(r=>{if(hasOut)delete r.out;else delete r.in});
+    toast(`已撤銷 ${name} 的${what}`);
   }else{
-    r[a]=Date.now();
-    toast(`${r.name} ${a==='in'?'簽到':'簽走'} ${hm(r[a])}`);
+    const now=Date.now();
+    b.rows.forEach(r=>{if(!r.in)r.in=b.in||now;if(a==='out'&&!r.out)r.out=now});
+    toast(`${name} ${a==='in'?'簽到':'簽走'} ${hm(now)}`);
   }
   save();render();
   $('q').focus();
@@ -306,8 +338,11 @@ function exportCSV(){
   if(!rows.length)return alert('未有資料可匯出');
   const cell=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
   const word={wait:'未到',in:'未簽走',out:'已簽走'};
-  const lines=[[...FIELDS.map(f=>LABELS[f]),'簽到日期','簽到時間','簽走日期','簽走時間','狀態']]
-    .concat(rows.map(r=>[...FIELDS.map(f=>r[f]),r.in?ymd(r.in):'',r.in?hm(r.in):'',r.out?ymd(r.out):'',r.out?hm(r.out):'',word[stateOf(r)]]));
+  const lines=[[...FIELDS.map(f=>LABELS[f]),'連續當值','簽到日期','簽到時間','簽走日期','簽走時間','狀態']];
+  blocks().forEach(b=>b.rows.forEach(r=>{
+    const i=r.in||b.in,o=r.out;
+    lines.push([...FIELDS.map(f=>r[f]),b.time,i?ymd(i):'',i?hm(i):'',o?ymd(o):'',o?hm(o):'',word[stateOf({in:i,out:o})]]);
+  }));
   const blob=new Blob(['\uFEFF'+lines.map(l=>l.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
