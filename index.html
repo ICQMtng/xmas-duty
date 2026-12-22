@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f3a68">
+<meta name="apple-mobile-web-app-title" content="當值點名">
+<meta name="robots" content="noindex,nofollow">
+<title>聖誕市集當值點名</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--brand:#1f3a68;--green:#1e7a46;--orange:#b85c00;--bg:#f1f4f9;--ink:#2b2b2b;--line:#d5dce8}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"PingFang HK","Noto Sans HK","Microsoft JhengHei",sans-serif;touch-action:manipulation;padding-bottom:env(safe-area-inset-bottom)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 14px;cursor:pointer}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));background:var(--brand);color:#fff}
+header h1{font-size:19px;margin:0;flex:1;min-width:180px}
+header button{background:rgba(255,255,255,.18);border:0;color:#fff}
+#bar{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 12px;border-bottom:2px solid var(--line)}
+#q{width:100%;font-size:19px;padding:11px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.filters select{padding:9px;border:1px solid var(--line);border-radius:10px;background:#fff;max-width:100%}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.tabs button{padding:8px 4px;font-size:14px}
+.tabs b{display:block;font-size:22px}
+.tabs button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+#list{padding:10px 12px 40px;max-width:900px;margin:0 auto}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.row.in{border-color:var(--green);background:#eef8f1}
+.row.out{border-color:#c9d3e6;background:#f1f4fa}
+.who{flex:1;min-width:180px}
+.who .nm{font-size:19px;font-weight:700}
+.who .meta{font-size:14px;color:#666;margin-top:2px}
+.note{font-size:13px;font-weight:700;color:#a52a1d;margin-top:2px}
+#src{display:none;padding:6px 12px;font-size:13px;background:#e3e9f4}
+#src.show{display:block}
+#src.bad{background:#fff3cd;color:#7a4b00;font-weight:700}
+.times{font-size:14px;min-width:110px;text-align:right;line-height:1.6}
+.acts{display:flex;gap:6px;margin-left:auto}
+.act{min-width:96px;min-height:52px;font-size:18px;font-weight:700;border:0;color:#fff}
+.act.sin{background:var(--green)}.act.sout{background:var(--orange)}
+.act.done{background:#dde2ec;color:#667;cursor:default}
+.undo{font-size:14px;color:#777;min-height:52px}
+.empty{text-align:center;color:#888;margin-top:40px;line-height:2}
+.modal{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:12px}
+.modal.show{display:flex}
+.box{background:#fff;border-radius:16px;padding:16px;width:100%;max-width:560px;max-height:100%;overflow-y:auto}
+.box h2{font-size:18px;margin:0 0 8px}
+.box p{font-size:14px;color:#555;margin:6px 0}
+.box textarea,.box input[type=text]{width:100%;padding:10px;border:2px solid var(--line);border-radius:10px;margin-top:6px}
+.box textarea{height:150px;font-size:14px}
+.btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btns button{flex:1;min-height:48px;font-weight:700}
+.go{background:var(--green);border-color:var(--green);color:#fff}
+.danger{background:#fde3e0;color:#a52a1d;border-color:#f3b8b0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:99px;display:none;z-index:10;white-space:nowrap;max-width:95%;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+<header>
+ <h1>🎄 聖誕市集當值點名</h1>
+ <button id="bSync">🔄 更新名單</button>
+ <button id="bImport">名單設定</button>
+ <button id="bAdd">＋加學生</button>
+ <button id="bExport">匯出紀錄</button>
+ <button id="bClear">清除資料</button>
+</header>
+<div id="src"></div>
+<div id="bar">
+ <input id="q" type="search" placeholder="輸入班別學號（例如 9M27）或姓名，按 Enter 簽到／簽走；Esc 清除" autocomplete="off" autofocus>
+ <div class="filters">
+  <select id="fDate"></select><select id="fSlot"></select><select id="fPost"></select>
+ </div>
+ <div class="tabs" id="tabs"></div>
+</div>
+<div id="list"></div>
+
+<div class="modal" id="mImport"><div class="box">
+ <h2>名單設定</h2>
+ <p><b>方法一（建議）：連結 Google 試算表</b>，之後在試算表改崗位，按「更新名單」即可。</p>
+ <p>試算表：檔案 → 共用 → 發布到網路 → 選工作表、格式 CSV → 複製連結貼到這裡。</p>
+ <input type="text" id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?output=csv" autocomplete="off">
+ <div class="btns"><button class="go" id="doLink">儲存並讀取</button></div>
+ <p><b>方法二：匯入檔案或貼上</b>（會取消上面的連結）</p>
+ <p>第一行是標題。可用欄位：<b>班別、學號、姓名</b>（必須有姓名）、當值日期、時段、崗位、備註。</p>
+ <p>選 CSV 檔，或在 Excel／Google 試算表框選後複製，貼到下面。</p>
+ <input type="file" id="file" accept=".csv,.tsv,.txt">
+ <textarea id="paste" placeholder="班別,學號,姓名,當值日期,時段,崗位"></textarea>
+ <p>匯入會取代現有名單；相同學生、日期、時段、崗位的簽到紀錄會保留。</p>
+ <div class="btns"><button data-close>關閉</button><button class="go" id="doImport">匯入檔案／貼上內容</button></div>
+</div></div>
+
+<div class="modal" id="mAdd"><div class="box">
+ <h2>加學生（臨時當值）</h2>
+ <input type="text" id="aCls" placeholder="班別">
+ <input type="text" id="aNo" placeholder="學號">
+ <input type="text" id="aName" placeholder="姓名（必填）">
+ <input type="text" id="aDate" placeholder="當值日期">
+ <input type="text" id="aSlot" placeholder="時段">
+ <input type="text" id="aPost" placeholder="崗位">
+ <div class="btns"><button data-close>取消</button><button class="go" id="doAdd">加入</button></div>
+</div></div>
+
+<div class="modal" id="mClear"><div class="box">
+ <h2>清除此裝置的所有資料</h2>
+ <p>名單、試算表連結和簽到／簽走紀錄會從這部機刪除，不能復原。請先「匯出紀錄」。</p>
+ <div class="btns"><button data-close>取消</button><button id="clearExport">先匯出紀錄</button><button class="danger" id="doClear">確定清除</button></div>
+</div></div>
+
+<div id="toast"></div>
+
+<script>
+const KEY='xmas_duty_attendance_v1';
+const FIELDS=['cls','no','name','date','slot','post','note'];
+const ID_FIELDS=FIELDS.filter(f=>f!=='note'); // 備註改了也當同一筆紀錄
+const LABELS={cls:'班別',no:'學號',name:'姓名',date:'當值日期',slot:'時段',post:'崗位',note:'備註'};
+const ALIASES={cls:['班別','班級','class'],no:['學號','班號','classno','no','no.','number'],name:['姓名','學生姓名','中文姓名','name'],date:['當值日期','日期','date'],slot:['時段','當值時段','時間','time','slot'],post:['崗位','當值崗位','位置','攤位','post'],note:['備註','note','remark']};
+const $=id=>document.getElementById(id);
+let rows=[],status='all';
+try{rows=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(rows))}catch(e){alert('無法儲存紀錄！請勿關閉網頁，先按「匯出紀錄」。（私密瀏覽模式不能儲存）')}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const ymd=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const stateOf=r=>r.out?'out':r.in?'in':'wait';
+const idOf=r=>ID_FIELDS.map(f=>r[f]).join('|');
+let toastT;
+function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',2500)}
+
+function parseTable(t){
+  t=t.replace(/^\uFEFF/,'');
+  const sep=t.split('\n')[0].includes('\t')?'\t':',';
+  const out=[];let r=[],c='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
+    else if(ch==='"'&&c==='')q=true;
+    else if(ch===sep){r.push(c);c=''}
+    else if(ch==='\n'){r.push(c);out.push(r);r=[];c=''}
+    else if(ch!=='\r')c+=ch}
+  if(c||r.length){r.push(c);out.push(r)}
+  return out.filter(x=>x.some(v=>v.trim()));
+}
+
+function readList(text){
+  const t=parseTable(text);
+  if(t.length<2)throw '沒有讀到資料，請確認第一行是標題。';
+  const head=t[0].map(h=>h.trim().toLowerCase().replace(/\s/g,''));
+  const col={};
+  FIELDS.forEach(f=>col[f]=head.findIndex(h=>ALIASES[f].includes(h)));
+  if(col.name<0)throw '找不到「姓名」欄。第一行標題是：'+t[0].join('、');
+  const list=[];
+  t.slice(1).forEach(line=>{
+    const r={};FIELDS.forEach(f=>r[f]=col[f]<0?'':(line[col[f]]||'').trim());
+    if(r.name)list.push(r);
+  });
+  if(!list.length)throw '沒有任何有姓名的資料。';
+  return list;
+}
+// 保留簽到紀錄：先找完全相同的一筆；找不到就當作同一人同一時段換了崗位
+function merge(list){
+  const left=new Set(rows);
+  const take=(r,o)=>{left.delete(o);if(o.in)r.in=o.in;if(o.out)r.out=o.out};
+  const loose=r=>[r.cls,r.no,r.name,r.date,r.slot].join('|');
+  const todo=list.filter(r=>{const o=[...left].find(x=>idOf(x)===idOf(r));if(o)take(r,o);return !o});
+  todo.forEach(r=>{const o=[...left].find(x=>loose(x)===loose(r));if(o)take(r,o)});
+  // 已點名、或現場臨時加的學生不可因更新而消失
+  return list.concat([...left].filter(r=>r.in||r.manual));
+}
+function importText(text){
+  let list;try{list=readList(text)}catch(m){return alert(m)}
+  const next=merge(list),kept=next.length-list.length;
+  if(rows.length&&!confirm(`以 ${list.length} 筆新名單取代現有名單？`+(kept?`\n另有 ${kept} 筆已點名／臨時加入的紀錄會保留。`:'')))return;
+  localStorage.removeItem(URL_KEY);setSrc('');
+  rows=next;save();resetFilters();close_();
+  toast(`已匯入 ${list.length} 筆`);
+}
+const URL_KEY='xmas_duty_sheet_url';
+function setSrc(msg,bad){$('src').textContent=msg;$('src').className=msg?'show'+(bad?' bad':''):''}
+function csvUrl(u){
+  u=u.trim();
+  if(!u.startsWith('https://docs.google.com/spreadsheets/d/e/'))return '';
+  const x=new URL(u);x.pathname=x.pathname.replace(/\/pubhtml$/,'/pub');x.searchParams.set('output','csv');x.hash='';
+  return x.href;
+}
+let syncing=false;
+async function sync(){
+  const url=localStorage.getItem(URL_KEY);
+  if(!url||syncing)return;
+  syncing=true;setSrc('讀取試算表中…');
+  try{
+    const res=await fetch(url+'&t='+Date.now());
+    if(!res.ok)throw 0;
+    const text=await res.text();
+    if(text.trim().startsWith('<'))throw '連結不是 CSV，請重新「發布到網路」';
+    const list=readList(text);
+    if(localStorage.getItem(URL_KEY)===url){
+      rows=merge(list);save();render();
+      setSrc(`名單來自試算表，更新於 ${hm(Date.now())}（${list.length} 筆）`);
+    }
+  }catch(e){
+    setSrc('⚠️ 無法更新名單，仍使用上次的名單。'+(typeof e==='string'?e:'請檢查網絡和連結。'),true);
+  }
+  syncing=false;
+}
+
+function fillSelect(id,field,label){
+  const s=$(id),cur=s.value;
+  const vals=[...new Set(rows.map(r=>r[field]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-HK',{numeric:true}));
+  s.innerHTML=`<option value="">全部${label}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  s.value=vals.includes(cur)?cur:'';
+  s.style.display=vals.length?'':'none';
+}
+function resetFilters(){$('fDate').value=$('fSlot').value=$('fPost').value='';$('q').value='';status='all';render()}
+
+function render(){
+  fillSelect('fDate','date','日期');fillSelect('fSlot','slot','時段');fillSelect('fPost','post','崗位');
+  const words=$('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const base=rows.map((r,i)=>[r,i]).filter(([r])=>
+    ['date','slot','post'].every(f=>{const v=$('f'+f[0].toUpperCase()+f.slice(1)).value;return !v||r[f]===v}));
+  const n={all:base.length,wait:0,in:0,out:0};
+  base.forEach(([r])=>n[stateOf(r)]++);
+  $('tabs').innerHTML=[['all','全部'],['wait','未到'],['in','當值中'],['out','已簽走']]
+    .map(([k,l])=>`<button data-s="${k}" class="${status===k?'on':''}"><b>${n[k]}</b>${l}</button>`).join('');
+  const code=words.join(''),exact=base.filter(([r])=>r.no&&(r.cls+r.no).toLowerCase()===code);
+  const shown=(exact.length?exact:base.filter(([r])=>words.every(w=>[r.name,r.cls,r.no,r.cls+r.no].some(v=>v.toLowerCase().includes(w)))))
+    .filter(([r])=>status==='all'||stateOf(r)===status);
+  if(!shown.length){$('list').innerHTML='<div class="empty">'+(rows.length?'沒有符合的學生':'未有名單<br>請按「名單設定」')+'</div>';return}
+  $('list').innerHTML=shown.map(([r,i])=>{
+    const s=stateOf(r);
+    const meta=[r.date,r.slot,r.post].filter(Boolean).join(' · ');
+    const btn=s==='wait'?`<button class="act sin" data-a="in" data-i="${i}">簽到</button>`
+      :s==='in'?`<button class="act sout" data-a="out" data-i="${i}">簽走</button>`
+      :`<button class="act done" disabled>已完成</button>`;
+    return `<div class="row ${s==='wait'?'':s}"><div class="who"><div class="nm">${esc([r.cls,r.no&&'('+r.no+')',r.name].filter(Boolean).join(' '))}</div><div class="meta">${esc(meta)}</div>${r.note?`<div class="note">⚠ ${esc(r.note)}</div>`:''}</div>
+<div class="times">${r.in?'簽到 <b>'+hm(r.in)+'</b><br>':''}${r.out?'簽走 <b>'+hm(r.out)+'</b>':''}</div>
+<div class="acts">${s!=='wait'?`<button class="undo" data-a="undo" data-i="${i}">撤銷</button>`:''}${btn}</div></div>`;
+  }).join('');
+}
+
+let lastTap=0;
+$('list').onclick=e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  if(Date.now()-lastTap<600)return; // 防止連按兩下即簽到又簽走
+  lastTap=Date.now();
+  const r=rows[b.dataset.i],a=b.dataset.a;
+  if(a==='undo'){
+    const what=r.out?'簽走':'簽到';
+    if(!confirm(`撤銷 ${r.name} 的${what}紀錄？`))return;
+    if(r.out)delete r.out;else delete r.in;
+    toast(`已撤銷 ${r.name} 的${what}`);
+  }else{
+    r[a]=Date.now();
+    toast(`${r.name} ${a==='in'?'簽到':'簽走'} ${hm(r[a])}`);
+  }
+  save();render();
+  $('q').focus();
+};
+$('tabs').onclick=e=>{const b=e.target.closest('[data-s]');if(b){status=b.dataset.s;render()}};
+$('q').oninput=render;
+$('q').onkeydown=e=>{
+  if(e.isComposing||e.repeat)return; // 中文輸入法選字時的 Enter 不算
+  if(e.key==='Escape'){e.preventDefault();$('q').value='';render();return}
+  if(e.key!=='Enter'||!$('q').value.trim())return;
+  const found=$('list').querySelectorAll('.row'),btns=$('list').querySelectorAll('.act:not(.done)');
+  if(found.length===1&&btns.length===1){lastTap=0;btns[0].click();$('q').value='';render()}
+  else toast(!found.length?'找不到學生':btns.length?'多於一筆，請選時段或直接按按鈕':'已簽走');
+};
+['fDate','fSlot','fPost'].forEach(id=>$(id).onchange=render);
+
+function close_(){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('show'))}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=close_);
+$('bSync').onclick=()=>localStorage.getItem(URL_KEY)?sync():$('bImport').onclick();
+$('bImport').onclick=()=>{$('sheetUrl').value=localStorage.getItem(URL_KEY)||'';$('file').value='';$('paste').value='';$('mImport').classList.add('show')};
+$('bAdd').onclick=()=>{
+  $('aCls').value=$('aNo').value=$('aName').value='';
+  $('aDate').value=$('fDate').value;$('aSlot').value=$('fSlot').value;$('aPost').value=$('fPost').value;
+  $('mAdd').classList.add('show');
+};
+$('bClear').onclick=()=>$('mClear').classList.add('show');
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const buf=await f.arrayBuffer();
+  let text;
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(buf)}
+  catch(err){text=new TextDecoder('big5').decode(buf)} // 中文版 Excel 的 CSV
+  $('paste').value=text;
+};
+$('doLink').onclick=()=>{
+  const u=csvUrl($('sheetUrl').value);
+  if(!u)return alert('請貼上「發布到網路」的連結（開頭是 https://docs.google.com/spreadsheets/d/e/）');
+  localStorage.setItem(URL_KEY,u);close_();resetFilters();sync();
+};
+$('doImport').onclick=()=>importText($('paste').value);
+$('doAdd').onclick=()=>{
+  const v={cls:'aCls',no:'aNo',name:'aName',date:'aDate',slot:'aSlot',post:'aPost'},r={note:''};
+  ID_FIELDS.forEach(f=>r[f]=$(v[f]).value.trim());
+  r.manual=1;
+  if(!r.name)return alert('請輸入姓名');
+  if(rows.some(x=>idOf(x)===idOf(r)))return alert('名單已有這位學生（同一日期、時段、崗位）');
+  rows.unshift(r);save();close_();resetFilters();toast(`已加入 ${r.name}`);
+};
+
+function exportCSV(){
+  if(!rows.length)return alert('未有資料可匯出');
+  const cell=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const word={wait:'未到',in:'未簽走',out:'已簽走'};
+  const lines=[[...FIELDS.map(f=>LABELS[f]),'簽到日期','簽到時間','簽走日期','簽走時間','狀態']]
+    .concat(rows.map(r=>[...FIELDS.map(f=>r[f]),r.in?ymd(r.in):'',r.in?hm(r.in):'',r.out?ymd(r.out):'',r.out?hm(r.out):'',word[stateOf(r)]]));
+  const blob=new Blob(['\uFEFF'+lines.map(l=>l.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`聖誕市集點名_${ymd(Date.now())}_${hm(Date.now()).replace(':','')}.csv`;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+$('bExport').onclick=$('clearExport').onclick=exportCSV;
+$('doClear').onclick=()=>{rows=[];localStorage.removeItem(KEY);localStorage.removeItem(URL_KEY);setSrc('');close_();resetFilters();toast('已清除所有資料')};
+
+// 另一個分頁有改動時同步，避免互相覆蓋
+addEventListener('storage',e=>{if(e.key===KEY){rows=JSON.parse(e.newValue)||[];render()}});
+render();sync();
+</script>
+</body>
+</html>
